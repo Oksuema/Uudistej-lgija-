@@ -64,12 +64,16 @@ def send(a, src):
     if DRY:  # no printing when sending: Actions logs are public in a public repo
         print(full, "\n---")
         return
+    push(full, short, a["ticker"], src["url"])
+
+
+def push(full, short, title, click):
     e = os.environ
     if e.get("TELEGRAM_TOKEN"):
         post(f"https://api.telegram.org/bot{e['TELEGRAM_TOKEN']}/sendMessage",
              {"chat_id": e["TELEGRAM_CHAT"], "text": full, "disable_web_page_preview": "true"})
     if e.get("NTFY_TOPIC"):  # anyone who knows the topic can read it: keep it long and random
-        get(f"https://ntfy.sh/{e['NTFY_TOPIC']}", {"Title": a["ticker"], "Click": src["url"]}, full.encode())
+        get(f"https://ntfy.sh/{e['NTFY_TOPIC']}", {"Title": title, "Click": click}, full.encode())
     if e.get("TWILIO_SID"):
         import base64
         tok = base64.b64encode(f"{e['TWILIO_SID']}:{e['TWILIO_TOKEN']}".encode()).decode()
@@ -77,7 +81,20 @@ def send(a, src):
              {"From": e["TWILIO_FROM"], "To": e["SMS_TO"], "Body": short}, f"Basic {tok}")
 
 
+def test():
+    """Manual check: one labeled message to Telegram/ntfy, plus a Gemini call on a fake story."""
+    try:
+        n = len(assess([{"id": "t", "tickers": ["AAPL"], "headline": "TEST ONLY: fake headline", "summary": "Not real news."}]))
+        g = f"Gemini OK (returned {n} item(s))"
+    except Exception as ex:
+        g = f"Gemini FAILED: {type(ex).__name__}"
+    push(f"TEST MESSAGE - news alert system is connected.\n{g}\nNo action needed.", "TEST: alerts connected", "TEST", "https://github.com")
+    print(g)
+
+
 def main():
+    if os.environ.get("TEST") == "1":
+        return test()
     first = not os.path.exists("seen.json")
     seen = [] if first else json.load(open("seen.json"))
     items = [i for i in alpaca() + fed() if i["id"] not in seen]

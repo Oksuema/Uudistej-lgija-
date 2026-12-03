@@ -3,6 +3,8 @@ on:
   # public repo = free unlimited minutes. In a private repo (~2000 min/month) use "*/20 * * * 1-5" instead.
   schedule: [{cron: "*/5 * * * *"}]  # GitHub may delay runs by several minutes
   workflow_dispatch:
+    inputs:
+      test: {type: boolean, default: false, description: "Send one test message instead of polling"}
 permissions: {contents: write}
 concurrency: news
 jobs:
@@ -13,6 +15,7 @@ jobs:
       - run: python3 alerts.py
         env:
           SEND: "1"
+          TEST: ${{ inputs.test && '1' || '' }}
           ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
