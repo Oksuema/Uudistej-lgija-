@@ -42,7 +42,7 @@ def assess(items):
     text = PROMPT + "\n\n" + json.dumps([{k: v for k, v in i.items() if k in ("id", "tickers", "headline", "summary")} for i in items])
     body = json.dumps({"contents": [{"parts": [{"text": text}]}],
                        "generationConfig": {"responseMimeType": "application/json"}}).encode()
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")  # free-tier model names change; override via env
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")  # free-tier model names change; override via env
     r = json.loads(get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                        {"x-goog-api-key": os.environ["GEMINI_API_KEY"], "content-type": "application/json"}, body))
     t = r["candidates"][0]["content"]["parts"][0]["text"]
