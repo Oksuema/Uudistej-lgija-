@@ -1,6 +1,6 @@
 """Poll news, dedupe, ask Claude which items matter, push to Telegram (+ short SMS via Twilio if configured).
 Run with SEND=1 to really send; otherwise prints only (dry run). First run only seeds seen.json."""
-import json, os, urllib.parse, urllib.request, xml.etree.ElementTree as ET
+import json, os, urllib.error, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
@@ -87,7 +87,8 @@ def test():
         n = len(assess([{"id": "t", "tickers": ["AAPL"], "headline": "TEST ONLY: fake headline", "summary": "Not real news."}]))
         g = f"Gemini OK (returned {n} item(s))"
     except Exception as ex:
-        g = f"Gemini FAILED: {type(ex).__name__}"
+        detail = f" {ex.code} {ex.read()[:300].decode(errors='replace')}" if isinstance(ex, urllib.error.HTTPError) else ""
+        g = f"Gemini FAILED: {type(ex).__name__}{detail}"
     push(f"TEST MESSAGE - news alert system is connected.\n{g}\nNo action needed.", "TEST: alerts connected", "TEST", "https://github.com")
     print(g)
 
