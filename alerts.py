@@ -108,5 +108,25 @@ def main():
     json.dump(([i["id"] for i in items] + seen)[:2000], open("seen.json", "w"))
 
 
+def loop(minutes):
+    """GitHub's cron fires far less often than scheduled, so one job polls every 2 min itself and re-dispatches at the end."""
+    import subprocess, time
+    end = time.time() + minutes * 60
+    while time.time() < end:
+        try:
+            main()
+            if subprocess.run(["git", "status", "--porcelain", "seen.json"], capture_output=True, text=True).stdout.strip():
+                subprocess.run(["git", "add", "seen.json"])
+                subprocess.run(["git", "commit", "-qm", "seen"])
+                subprocess.run(["git", "push", "-q"])
+        except Exception as ex:  # keep polling; seen.json is saved only after a full success, so failed items are retried
+            print("poll failed:", type(ex).__name__, getattr(ex, "code", ""))
+        time.sleep(120)
+
+
 if __name__ == "__main__":
-    main()
+    mins = int(os.environ.get("LOOP_MIN") or 0)
+    if mins and os.environ.get("TEST") != "1":
+        loop(mins)
+    else:
+        main()

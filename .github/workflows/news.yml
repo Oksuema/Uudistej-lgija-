@@ -1,21 +1,23 @@
 name: news
 on:
-  # public repo = free unlimited minutes. In a private repo (~2000 min/month) use "*/20 * * * 1-5" instead.
-  schedule: [{cron: "*/5 * * * *"}]  # GitHub may delay runs by several minutes
+  schedule: [{cron: "17 * * * *"}]  # backup restart only; the job re-dispatches itself
   workflow_dispatch:
     inputs:
       test: {type: boolean, default: false, description: "Send one test message instead of polling"}
-permissions: {contents: write}
-concurrency: news
+permissions: {contents: write, actions: write}
+concurrency: {group: "news-${{ inputs.test && 'test' || 'poll' }}", cancel-in-progress: false}
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+      - run: git config user.name news-bot && git config user.email bot@users.noreply.github.com
       - run: python3 alerts.py
         env:
           SEND: "1"
           TEST: ${{ inputs.test && '1' || '' }}
+          LOOP_MIN: "335"
           ALPACA_KEY: ${{ secrets.ALPACA_KEY }}
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -26,6 +28,7 @@ jobs:
           TWILIO_TOKEN: ${{ secrets.TWILIO_TOKEN }}
           TWILIO_FROM: ${{ secrets.TWILIO_FROM }}
           SMS_TO: ${{ secrets.SMS_TO }}
-      - run: |
-          git config user.name news-bot && git config user.email bot@users.noreply.github.com
-          git add seen.json && (git diff --cached --quiet || (git commit -m seen && git push))
+      - name: start the next polling job
+        if: success() && !inputs.test
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh workflow run news.yml
