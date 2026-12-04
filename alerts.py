@@ -10,8 +10,10 @@ DRY = os.environ.get("SEND") != "1"
 # shortcut: static large-cap list, edit tickers.txt (or swap for an index feed) when coverage matters
 WATCH = {l.strip().upper() for l in open("tickers.txt") if l.strip()}
 
+S = dict(polls=0, new=0, kept=0, sent=0, err=0, last="none")
+
 PROMPT = """You triage U.S. stock/macro news. Input: JSON list of items (id, tickers, headline, summary).
-1. Group duplicate/same-story items. 2. Keep only groups that are plausibly market-moving (earnings, guidance, M&A, regulation/legal, major product/management news, Fed/CPI/jobs-type macro). Drop routine/opinion/price-target noise.
+1. Group duplicate/same-story items. 2. Keep only groups that are plausibly market-moving (earnings, guidance, M&A, regulation/legal, major product/management news, Fed/CPI/jobs-type macro). Be inclusive for large-cap company news with a clear business or stock impact: earnings, guidance, analyst rating changes, M&A, lawsuits/regulation, product or contract news, executive changes, large moves. Drop only clearly routine items (listicles, generic opinion, repeats). A handful of alerts per day is expected.
 Return ONLY a JSON array; one object per kept group:
 {"ids":[all ids in group],"ticker":"AAPL or MACRO","company":"name","facts":"2 factual sentences from the item only","take":"worth researching for a buy now | better to wait | not attractive on this news | n/a (macro)","horizon":"short-term reaction | longer-term impact","confidence":"low|medium|high","short_view":"does this news make a SHORT worth researching (for MACRO news: bearish/bullish for the broad market, i.e. index shorts) | not a short candidate | unclear, one sentence why, mention short-selling risk if relevant","hold":"if someone did act on this: likely best holding window (e.g. intraday, days, weeks, months) and why, one sentence","bull":"...","bear":"...","wrong_if":"..."}
 Never state prices. Facts must not include opinion. Return [] if nothing qualifies."""
@@ -91,6 +93,7 @@ def send(a, src):
         print(full, "\n---")
         return
     push(full, short, a["ticker"], src["url"])
+    S["sent"] += 1
 
 
 def push(full, short, title, click):
@@ -126,9 +129,12 @@ def main():
     first = not os.path.exists("seen.json")
     seen = [] if first else json.load(open("seen.json"))
     items = [i for i in alpaca() + fed() if i["id"] not in seen]
+    S["new"] += len(items)
     if items and not first:
         by_id = {i["id"]: i for i in items}
-        for a in assess(items):
+        kept = assess(items)
+        S["kept"] += len(kept)
+        for a in kept:
             src = next((by_id[x] for x in a["ids"] if x in by_id), None)
             if src:
                 send(a, src)
@@ -139,7 +145,15 @@ def loop(minutes):
     """GitHub's cron fires far less often than scheduled, so one job polls every 2 min itself and re-dispatches at the end."""
     import subprocess, time
     end = time.time() + minutes * 60
+    beat = time.time() + 10 * 60  # status message after 10 min, then every 3 h; shows whether stories are found and filtered
     while time.time() < end:
+        if time.time() >= beat:
+            push(f"STATUS (not an alert): {S['polls']} polls, {S['new']} new watchlist/Fed stories, "
+                 f"{S['kept']} kept by Gemini, {S['sent']} alerts sent, {S['err']} errors. Last error: {S['last']}",
+                 "status", "https://github.com")
+            S.update(polls=0, new=0, kept=0, sent=0, err=0)
+            beat = time.time() + 3 * 3600
+        S["polls"] += 1
         try:
             main()
             if subprocess.run(["git", "status", "--porcelain", "seen.json"], capture_output=True, text=True).stdout.strip():
@@ -147,7 +161,9 @@ def loop(minutes):
                 subprocess.run(["git", "commit", "-qm", "seen"])
                 subprocess.run(["git", "push", "-q"])
         except Exception as ex:  # keep polling; seen.json is saved only after a full success, so failed items are retried
-            print("poll failed:", type(ex).__name__, getattr(ex, "code", ""))
+            S["err"] += 1
+            S["last"] = f"{type(ex).__name__} {getattr(ex, 'code', '')}".strip()
+            print("poll failed:", S["last"])
         time.sleep(120)
 
 
