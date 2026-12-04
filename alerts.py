@@ -148,9 +148,12 @@ def loop(minutes):
     beat = time.time() + 10 * 60  # status message after 10 min, then every 3 h; shows whether stories are found and filtered
     while time.time() < end:
         if time.time() >= beat:
-            push(f"STATUS (not an alert): {S['polls']} polls, {S['new']} new watchlist/Fed stories, "
-                 f"{S['kept']} kept by Gemini, {S['sent']} alerts sent, {S['err']} errors. Last error: {S['last']}",
-                 "status", "https://github.com")
+            msg = (f"STATUS (not an alert): {S['polls']} polls, {S['new']} new watchlist/Fed stories, "
+                   f"{S['kept']} kept by Gemini, {S['sent']} alerts sent, {S['err']} errors. Last error: {S['last']}")
+            try:
+                push(msg, msg, "status", "https://github.com")
+            except Exception as ex:  # a failed status message must not stop polling
+                print("status failed:", type(ex).__name__)
             S.update(polls=0, new=0, kept=0, sent=0, err=0)
             beat = time.time() + 3 * 3600
         S["polls"] += 1
