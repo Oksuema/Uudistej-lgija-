@@ -13,7 +13,7 @@ WATCH = {l.strip().upper() for l in open("tickers.txt") if l.strip()}
 PROMPT = """You triage U.S. stock/macro news. Input: JSON list of items (id, tickers, headline, summary).
 1. Group duplicate/same-story items. 2. Keep only groups that are plausibly market-moving (earnings, guidance, M&A, regulation/legal, major product/management news, Fed/CPI/jobs-type macro). Drop routine/opinion/price-target noise.
 Return ONLY a JSON array; one object per kept group:
-{"ids":[all ids in group],"ticker":"AAPL or MACRO","company":"name","facts":"2 factual sentences from the item only","take":"worth researching for a buy now | better to wait | not attractive on this news | n/a (macro)","horizon":"short-term reaction | longer-term impact","confidence":"low|medium|high","bull":"...","bear":"...","wrong_if":"..."}
+{"ids":[all ids in group],"ticker":"AAPL or MACRO","company":"name","facts":"2 factual sentences from the item only","take":"worth researching for a buy now | better to wait | not attractive on this news | n/a (macro)","horizon":"short-term reaction | longer-term impact","confidence":"low|medium|high","short_view":"does this news make a SHORT worth researching (for MACRO news: bearish/bullish for the broad market, i.e. index shorts) | not a short candidate | unclear, one sentence why, mention short-selling risk if relevant","hold":"if someone did act on this: likely best holding window (e.g. intraday, days, weeks, months) and why, one sentence","bull":"...","bear":"...","wrong_if":"..."}
 Never state prices. Facts must not include opinion. Return [] if nothing qualifies."""
 
 
@@ -82,7 +82,8 @@ def send(a, src):
     when = datetime.fromisoformat(src["time"].replace("Z", "+00:00")).astimezone(TZ).strftime("%Y-%m-%d %H:%M Tallinn")
     full = (f"{a['ticker']} - {a['company']}\n{src['headline']}\n{src['url']}\nPublished: {when}\n\n"
             f"FACTS: {a['facts']}\n\nMY TAKE (opinion, not certain, not advice): {a['take']}\n"
-            f"Horizon: {a['horizon']} | Confidence: {a['confidence']}\nBull: {a['bull']}\nBear: {a['bear']}\n"
+            f"Horizon: {a['horizon']} | Confidence: {a['confidence']}\n"
+            f"Short view: {a.get('short_view', 'n/a')}\nIf you go in, hold: {a.get('hold', 'n/a')}\nBull: {a['bull']}\nBear: {a['bear']}\n"
             f"Wrong if: {a['wrong_if']}\n"
             + (price_line(a["ticker"], src["time"]) if a["ticker"] in WATCH else "Price: n/a (macro news)"))
     short = f"{a['ticker']}: {src['headline'][:90]} | {a['take']} ({a['confidence']}) {src['url']}"
