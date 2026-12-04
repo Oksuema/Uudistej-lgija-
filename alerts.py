@@ -1,7 +1,7 @@
 """Poll news, dedupe, ask Claude which items matter, push to Telegram (+ short SMS via Twilio if configured).
 Run with SEND=1 to really send; otherwise prints only (dry run). First run only seeds seen.json."""
 import json, os, urllib.error, urllib.parse, urllib.request, xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
@@ -23,8 +23,32 @@ def get(url, headers=None, data=None):
         return r.read()
 
 
+def hdr():
+    return {"APCA-API-KEY-ID": os.environ["ALPACA_KEY"], "APCA-API-SECRET-KEY": os.environ["ALPACA_SECRET"]}
+
+
+def utc(t):  # drops the fraction: Alpaca trade times carry nanoseconds
+    return datetime.fromisoformat(t[:19]).replace(tzinfo=timezone.utc)
+
+
+def price_line(sym, when):
+    """shortcut: IEX-only last trades (a small slice of volume, often none pre/post-market); upgrade to a SIP/paid feed for full-market prices."""
+    try:
+        base = f"https://data.alpaca.markets/v2/stocks/{urllib.parse.quote(sym)}"
+        start = utc(when)
+        q = urllib.parse.urlencode({"start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "limit": 1, "feed": "iex",
+                                    "end": (start + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        t = (json.loads(get(f"{base}/trades?{q}", hdr())).get("trades") or [None])[0]
+        l = json.loads(get(f"{base}/trades/latest?feed=iex", hdr()))["trade"]
+        f = lambda x: f"${x['p']} at {utc(x['t']).astimezone(TZ):%m-%d %H:%M} Tallinn"
+        return (f"Price (IEX last trade, thin data): at news {f(t) if t else 'no IEX trade within 30 min'}; "
+                f"latest {f(l)}")
+    except Exception:
+        return "Price: unavailable (could not verify)"
+
+
 def alpaca():
-    h = {"APCA-API-KEY-ID": os.environ["ALPACA_KEY"], "APCA-API-SECRET-KEY": os.environ["ALPACA_SECRET"]}
+    h = hdr()
     news = json.loads(get("https://data.alpaca.markets/v1beta1/news?limit=50&sort=desc", h))["news"]
     return [{"id": f"a{n['id']}", "tickers": [s for s in n["symbols"] if s in WATCH], "headline": n["headline"],
              "summary": n.get("summary", ""), "url": n["url"], "time": n["created_at"]}
@@ -59,7 +83,8 @@ def send(a, src):
     full = (f"{a['ticker']} - {a['company']}\n{src['headline']}\n{src['url']}\nPublished: {when}\n\n"
             f"FACTS: {a['facts']}\n\nMY TAKE (opinion, not certain, not advice): {a['take']}\n"
             f"Horizon: {a['horizon']} | Confidence: {a['confidence']}\nBull: {a['bull']}\nBear: {a['bear']}\n"
-            f"Wrong if: {a['wrong_if']}\nPrice: not verified")
+            f"Wrong if: {a['wrong_if']}\n"
+            + (price_line(a["ticker"], src["time"]) if a["ticker"] in WATCH else "Price: n/a (macro news)"))
     short = f"{a['ticker']}: {src['headline'][:90]} | {a['take']} ({a['confidence']}) {src['url']}"
     if DRY:  # no printing when sending: Actions logs are public in a public repo
         print(full, "\n---")
@@ -89,7 +114,8 @@ def test():
     except Exception as ex:
         detail = f" {ex.code} {ex.read()[:300].decode(errors='replace')}" if isinstance(ex, urllib.error.HTTPError) else ""
         g = f"Gemini FAILED: {type(ex).__name__}{detail}"
-    push(f"TEST MESSAGE - news alert system is connected.\n{g}\nNo action needed.", "TEST: alerts connected", "TEST", "https://github.com")
+    p = price_line("AAPL", (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat())
+    push(f"TEST MESSAGE - news alert system is connected.\n{g}\nAAPL test: {p}\nNo action needed.", "TEST: alerts connected", "TEST", "https://github.com")
     print(g)
 
 
